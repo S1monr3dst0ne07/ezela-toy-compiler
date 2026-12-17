@@ -10,6 +10,7 @@ use cstd.str;
 // these following features:
 // - working character literals
 // - enums
+// - bitshifts
 
 // the following features were
 // deliberately not used to limit
@@ -147,6 +148,9 @@ char* lex_pop(Stream* s) {
 char* lex_peek(Stream* s) {
 	return s->tokens->items[s.index];
 }
+char* lex_look(Stream* s) {
+	return s->tokens->items[s.index + 1];
+}
 extern void exit(int code);
 void lex_expect(Stream* s, char* ref) {
 	char* tok = lex_pop(s);
@@ -158,14 +162,426 @@ void lex_expect(Stream* s, char* ref) {
 
 
 
+// global output byte buffer
+i64 shr(i64 x, int times)
+{
+	while (times--) x = x / 2;
+	return x;
+}
+
+List* output;
+
+// load executable at 4 megabytes
+int LOAD_ADDR = 4194304;
+
+i64 emit_addr() {
+	return LOAD_ADDR + output->count;
+}
+void emit8(i8 x) {
+	list_push(output, x & 255);
+}
+void emit16(i16 x) {
+	emit8(x); emit8(shr(x, 8));
+}
+void emit32(i32 x) {
+	emit16(x); emit16(shr(x, 16));
+}
+void emit64(i64 x) {
+	emit32(x); emit32(shr(x, 32));
+}
+
+void patchn(i64 addr, i64 value, size_t n) {
+	int offset = addr - LOAD_ADDR;
+	for (int i = 0; i < n; i++)
+		output->items[offset + i] = (shr(value, (i * 8))) & 255;
+}
+void patch64(i64 addr, i64 value) {
+	patchn(addr, value, 8);
+}
+
+
+
+// global variable table.
+// i'm too lazy to implement scopes.
+// espeically since, ezela does not
+// yet have a proper hash table impl.
+List* vartab;
+
+int VAR_TYPE_VOID  = 0;
+int VAR_TYPE_INT   = 1; // generic int 64-bit
+int VAR_TYPE_FLOAT = 2;
+int VAR_TYPE_PTR   = 3; // assume byte pointer
+type int vtype;
+
+struct VarEnt {
+	char* name;
+	vtype type;
+	i64   addr; // statically assigned address
+};
+
+VarEnt* var_lookup(char* name) {
+	for (int i = 0; i < vartab.count; i++) {
+		VarEnt* ent = vartab->items[i];
+		if (strcmp(ent->name, name) == 0)
+			return ent;
+	}
+	return null;
+}
+
+vtype compile_var_read(VarEnt* ent) {
+	// this is slow and bad for cache locality
+	//       but i don't care XD
+	// MOV EAX, addr32
+	// PUSH [RAX]
+	emit8(184); emit32(ent->addr);
+	emit8(255); emit8(48);
+	return ent->type;
+}
+void compile_var_write(VarEnt* ent, vtype t) {
+	if (t != ent->type) {
+		printf("var: %d value: %d\n", ent->type, t);
+		printf("error: type mismatch during write to variable `%s`\n", ent->name);
+		exit(1);
+	}
+	// MOV EAX, addr32
+	// POP [RAX]
+	emit8(184); emit32(ent->addr);
+	emit8(143); emit8(0);
+}
+
+
+int OP_KIND_INV = 0;
+int OP_KIND_ADD = 1;
+int OP_KIND_SUB = 2;
+int OP_KIND_MUL = 3;
+int OP_KIND_DIV = 4;
+int OP_KIND_LT  = 5;
+int OP_KIND_GT  = 6;
+int OP_KIND_LE  = 7;
+int OP_KIND_GE  = 8;
+
+int get_op_kind(char* op)
+{
+	/**/ if (0 == strcmp(op, "+" )) return OP_KIND_ADD;
+	else if (0 == strcmp(op, "-" )) return OP_KIND_SUB;
+	else if (0 == strcmp(op, "*" )) return OP_KIND_MUL;
+	else if (0 == strcmp(op, "/" )) return OP_KIND_DIV;
+	else if (0 == strcmp(op, "<" )) return OP_KIND_LT ;
+	else if (0 == strcmp(op, ">" )) return OP_KIND_GT ;
+	else if (0 == strcmp(op, "<=")) return OP_KIND_LE ;
+	else if (0 == strcmp(op, ">=")) return OP_KIND_GE ;
+	else                            return OP_KIND_INV;
+}
+
+int PREC_LIMIT = 4;
+int get_prec(char* op)
+{
+	int op_kind = get_op_kind(op);
+	/**/ if (op_kind == OP_KIND_MUL) return 3;
+	else if (op_kind == OP_KIND_DIV) return 3;
+	else if (op_kind == OP_KIND_ADD) return 2;
+	else if (op_kind == OP_KIND_SUB) return 2;
+	else if (op_kind == OP_KIND_LT ) return 1;
+	else if (op_kind == OP_KIND_GT ) return 1;
+	else if (op_kind == OP_KIND_LE ) return 1;
+	else if (op_kind == OP_KIND_GE ) return 1;
+	else                             return 0;
+}
+
+
+vtype compile_expr(Stream* s) ;
+vtype compile_leaf(Stream* s) {
+	char* leaf = lex_pop(s);
+
+	// integer literal
+	if (isdigit(*leaf)) {
+		i64 value = atoi(leaf);
+		// PUSH imm32
+		emit8(104); //0x68
+		emit32(value);
+		return VAR_TYPE_INT;
+	}
+	// string literal
+	else if (*leaf == '"') {
+		char* content = leaf + 1;
+		content[strlen(content) - 1] = 0; // patch terminator
+
+		// TODO fix this!
+		i64 addr = emit_addr();
+		while (*content) emit8(*content++);
+
+		return 0;
+	}
+	else if (*leaf == '(') {
+		vtype t = compile_expr(s);
+		lex_expect(s, ")");
+		return t;
+	}
+	else if (var_lookup(leaf)) {
+		VarEnt* ent = var_lookup(leaf);
+		compile_var_read(ent);
+		return ent->type;
+	}
+	else {
+		printf("error: unknown leaf `%s`\n", leaf);
+		exit(1);
+	}
+	
+}
+
+
+vtype compile_outer(Stream* s, int prec_level);
+vtype compile_inner(Stream* s, int prec_level) {
+	if (prec_level >= PREC_LIMIT)
+		return compile_leaf(s);
+	else
+		return compile_outer(s, prec_level);
+}
+
+void compile_int_op(int op_kind)
+{
+	// POP RCX
+	// POP RAX
+	emit8(89);
+	emit8(88);
+
+	/**/ if (op_kind == OP_KIND_ADD) {
+		// ADD RAX, RCX
+		emit8(72); emit8(3); emit8(193);
+	} 
+	else if (op_kind == OP_KIND_SUB) {
+		// SUB RAX, RCX
+		emit8(72); emit8(43); emit8(193);
+	}
+	else if (op_kind == OP_KIND_MUL) {
+		// MUL RCX
+		emit8(72); emit8(247); emit8(225);
+	}
+	else if (op_kind == OP_KIND_DIV) {
+		// XOR RDX, RDX
+		// DIV RCX
+		emit8(72); emit8(49 ); emit8(210);
+		emit8(72); emit8(247); emit8(241);
+	}
+
+
+	// PUSH RAX
+	emit8(80);
+}
+
+
+vtype compile_outer(Stream* s, int prec_level) {
+	vtype left = compile_inner(s, prec_level+1);
+
+	int level = get_prec(lex_peek(s));
+	if (level != prec_level) return left;
+	char* op_token = lex_pop(s);
+	int   op_kind  = get_op_kind(op_token);
+
+	vtype right = compile_outer(s, prec_level);
+
+	// type mismatch
+	if (left != right) {
+		printf("error: type mismatch on operator `%s`", op_token);
+		exit(1);
+	}
+	vtype res = left;
+
+	if (res == VAR_TYPE_INT  ) compile_int_op(op_kind);
+	//if (res == VAR_TYPE_FLOAT) compile_flt_op(op_kind);
+
+	return res;
+}
+
+vtype compile_expr(Stream* s) {
+	return compile_outer(s, 1);
+}
+
+
+
+
+void compile_decl(Stream* s) {
+	char* type_iden = lex_pop(s);
+
+	int type = VAR_TYPE_VOID;
+	/**/ if (strcmp(type_iden, "i8"   ) == 0) type = VAR_TYPE_INT;
+	else if (strcmp(type_iden, "i16"  ) == 0) type = VAR_TYPE_INT;
+	else if (strcmp(type_iden, "i32"  ) == 0) type = VAR_TYPE_INT;
+	else if (strcmp(type_iden, "i64"  ) == 0) type = VAR_TYPE_INT;
+	else if (strcmp(type_iden, "float") == 0) type = VAR_TYPE_FLOAT;
+
+	// is doesn't like `*lex_peek(s)` for some reason,
+	// prolly a parser bug ?...
+	char* tmp = lex_peek(s);
+	if (*tmp == '*') {
+		type = VAR_TYPE_PTR;
+		lex_pop(s);
+	}
+
+	char* var_iden  = lex_pop(s);
+	
+	// emit 64-bit static variable slot
+	// (this is quite a bad technique,
+	//  it should never be used.
+	//  do as i say not as i do!)
+	// 		JMP rip+8
+	// 		.RB 8
+	emit8(235); // 0xeb
+	emit8(8)  ;
+	emit64(0) ;
+	i64 addr = emit_addr();
+
+	VarEnt* var_ent = malloc(@sizeof(VarEnt));
+	var_ent->name = var_iden;
+	var_ent->type = type;
+	var_ent->addr = addr;
+
+	list_push(vartab, var_ent);
+
+	// optional initializer
+	if (strcmp(lex_peek(s), "=")) return;
+	lex_pop(s);
+	vtype init_type = compile_expr(s);
+	compile_var_write(var_ent, init_type);
+}
+
+
+void compile_print(Stream* s) {
+	compile_expr(s);
+	emit8(88); // pop rax
+
+	// from blobs/print.ezl
+emit8(187); emit8(10); emit8(0); emit8(0); emit8(0); emit8(72); emit8(137); emit8(229); emit8(106); emit8(10); emit8(49); emit8(210); emit8(72); emit8(247); emit8(243); emit8(128); emit8(194); emit8(48); emit8(82); emit8(72); emit8(133); emit8(192); emit8(117); emit8(242); emit8(72); emit8(199); emit8(192); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(199); emit8(199); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(137); emit8(230); emit8(72); emit8(137); emit8(234); emit8(72); emit8(41); emit8(226); emit8(15); emit8(5); emit8(72); emit8(137); emit8(236); 
+
+}
+
+void compile_call(Stream* s) {
+	char* func = lex_pop(s);
+	lex_expect(s, "(");
+	/**/ if (strcmp(func, "print") == 0) compile_print(s);
+	lex_expect(s, ")");
+}
+
+
+void compile_stmt(Stream* s) {
+	char* prefix = lex_peek(s);
+	/**/ if (strcmp(prefix, "i8"   ) == 0) compile_decl(s);
+	else if (strcmp(prefix, "i32"  ) == 0) compile_decl(s);
+	else if (strcmp(prefix, "i64"  ) == 0) compile_decl(s);
+	else if (strcmp(prefix, "float") == 0) compile_decl(s);
+
+	char* next = lex_look(s);
+	/**/ if (strcmp(next, "(") == 0) compile_call(s);
+
+	lex_expect(s, ";");
+}
+
+void compile_block(Stream* s) {
+	lex_expect(s, "{");
+	while (strcmp(lex_peek(s), "}"))
+		compile_stmt(s);
+	lex_expect(s, "}");
+}
+
+
+// these are just skeleton.
+// very shallowly implemented...
+void compile_extern(Stream* s) {
+	lex_expect(s, "extern");
+	while (strcmp(lex_pop(s), ";"));
+}
+void compile_func(Stream* s) {
+	// only compile main for now...
+	lex_pop(s); //ignore return type
+	lex_expect(s, "main");
+	lex_expect(s, "(");
+	lex_expect(s, ")");
+	compile_block(s);
+}
+void compile(Stream* s) {
+	while (lex_has(s)) {
+		char* tok = lex_peek(s);
+		/**/ if (strcmp(tok, "extern") == 0) compile_extern(s);
+		else                                 compile_func(s);
+	}
+
+	// exit(0)
+	// MOV EAX, 60
+	// MOV EDI, 0
+	// SYSCALL
+	emit8(184    ); emit32(60);
+	emit8(184 + 7); emit32(0);
+	emit8(15); emit8(5);
+}
+
+
+void elf_headers() {
+	// --- elf header ---
+	emit8(127);
+	emit8('E');
+	emit8('L');
+	emit8('F');
+	emit8(2);
+	emit8(1);
+	emit8(1);
+	emit8(0);
+	emit8(0);
+	emit8(0); emit8(0); emit8(0); emit8(0); emit8(0); emit8(0); emit8(0);
+	emit16(2);
+	emit16(62);
+	emit32(1);
+	emit64(LOAD_ADDR + 120);
+	emit64(64);
+	emit64(0);
+	emit32(0);
+	emit16(64);
+	emit16(56);
+	emit16(1);
+	emit16(0);
+	emit16(0);
+	emit16(0);
+	// --- program header ---
+	emit32(1); // PT_LOAD
+	emit32(7); // RWX
+	emit64(0);
+	emit64(LOAD_ADDR);
+	emit64(LOAD_ADDR);
+	emit64(0); // to be patch...
+	emit64(0); // to be patch...
+	emit64(4096);
+}
+
+void elf_finalize() {
+	// patch p_memsz and p_filesz.
+	// we are identity mapping
+	// so they're both output->count.
+	patch64(LOAD_ADDR + 64 + 32, output->count);
+	patch64(LOAD_ADDR + 64 + 40, output->count);
+}
+
+
+void init() {
+	output = list_create();
+	vartab = list_create();
+}
+
+extern int fputc(int c, FILE* fd);
+void write_binary(char* path) {
+	FILE* fd = fopen(path, "w");
+	for (int i = 0; i < output->count; i++)
+		fputc(output->items[i], fd);
+	fclose(fd);
+}
 
 void main() {
-	Stream* s = lex_tokenize("mandelbrot.ezl");
+	init();
+	Stream* s = lex_tokenize("test.ezl");
 
-	while (lex_has(s)) {
-		char* content = lex_pop(s);
-		printf("content: `%s`\n", content);
-	}
+	elf_headers();
+	compile(s);
+	elf_finalize();
+
+	write_binary("a.out");
 }
 
 

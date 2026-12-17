@@ -1,0 +1,146 @@
+
+use cstd.io;
+use cstd.int;
+use cstd.alloc;
+use cstd.str;
+
+// !!! disclaimer !!!
+// much of content of this implemention
+// could be refactored greately given
+// these following features:
+// - working character literals
+// - enums
+
+// the following features were
+// deliberately not used to limit
+// the scope of this implemention:
+// - impls
+
+
+// --- dynamic list implementation ---
+// losely based on
+// - https://gist.github.com/rexim/b5b0c38f53157037923e7cdd77ce685d
+// - https://github.com/S1monr3dst0ne07/yascl/blob/main/lib/dyn.yap
+struct List {
+	void **items;
+	size_t capacity;
+	size_t count;
+};
+List* list_create() {
+	List* new    = malloc(@sizeof(List));
+	new.capacity = 16;
+	new.items    = malloc(new.capacity * 8);
+	return new;
+}
+void list_free(List* list)
+{
+	free(list.items);
+	free(list);
+}
+int list_inc(List* self) {
+	int count = self.count;
+	if (count >= self.capacity) {
+		self.capacity = self.capacity * 2;
+		self.items = realloc(self.items, self.capacity * 8);
+	}
+	self.count = count + 1;
+	return count;
+}
+void list_push (List* self, void* thing) {
+	int idx = list_inc(self);
+	self->items[idx] = thing;
+}
+
+
+
+// --- tokenization ---
+// based on the yascl lexer
+// - https://github.com/S1monr3dst0ne07/yascl/blob/main/src/lex.yap
+struct Stream {
+	List* tokens;
+	size_t index;
+};
+int LEX_CK_NONE  = 0;
+int LEX_CK_IDEN  = 1;
+int LEX_CK_FMT   = 2; // formatting character -> ignored
+int LEX_CK_SYM   = 3;
+int LEX_CK_EOS   = 4; // "end of statement"
+int LEX_CK_EMIT  = 5; // must emit
+int LEX_CK_QUOTE = 6;
+extern char fgetc(void* fd);
+extern int isalpha(int c);
+int lex_get_kind(char c) {
+	if (isdigit(c)) return LEX_CK_IDEN;
+	if (isalpha(c)) return LEX_CK_IDEN;
+
+	// the character literals don't seem
+	// to parse correctly, so i will just
+	// hardcode magic ascii constants...
+
+	if (c == 59) return LEX_CK_EOS;
+
+	// "()[]{}"
+	if (c ==  40) return LEX_CK_EMIT;
+	if (c ==  41) return LEX_CK_EMIT;
+	if (c ==  91) return LEX_CK_EMIT;
+	if (c ==  93) return LEX_CK_EMIT;
+	if (c == 123) return LEX_CK_EMIT;
+	if (c == 125) return LEX_CK_EMIT;
+
+	// " \t\n"
+	if (c == 32) return LEX_CK_FMT;
+	if (c ==  9) return LEX_CK_FMT;
+	if (c == 10) return LEX_CK_FMT;
+
+	// "\""
+	if (c == 34) return LEX_CK_QUOTE;
+
+	return LEX_CK_SYM;
+}
+Stream* lex_tokenize(char* string) {
+	void* fd = fopen(string, "r");
+
+	List* tokens = list_create();
+	int last = 0;
+	char* buffer = malloc(4096);
+	char* ptr = buffer;
+
+	bool state_comment = false;
+	bool state_string  = false;
+
+	while (true) {
+		char c = fgetc(fd);
+		if (c < 0) break;
+
+		int curr = lex_get_kind(c);
+
+		if (last == LEX_CK_QUOTE) state_string = !state_string;
+		if (strcmp(buffer, "//") == 0) state_comment = true;
+		if (state_comment) ptr = buffer;
+
+		bool unlocked = !state_comment && !state_string;
+
+		if ((curr != last || last == LEX_CK_EMIT) && unlocked) {
+			if (last != LEX_CK_FMT)
+				printf("%s\n", buffer);
+			ptr = buffer;
+		}
+
+		if (c == 10)
+			state_comment = false;
+
+		*ptr = c; ptr++; *ptr = 0;
+		last = curr;
+	}
+
+	return 0;
+}
+
+
+
+
+void main() {
+	Stream* s = lex_tokenize("mandelbrot.ezl");
+}
+
+

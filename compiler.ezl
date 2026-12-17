@@ -11,6 +11,8 @@ use cstd.str;
 // - working character literals
 // - enums
 // - bitshifts
+// - bitwise xor
+// - unsigned arithmatic
 
 // the following features were
 // deliberately not used to limit
@@ -198,6 +200,33 @@ void patchn(i64 addr, i64 value, size_t n) {
 void patch64(i64 addr, i64 value) {
 	patchn(addr, value, 8);
 }
+void patch32(i64 addr, i64 value) {
+	patchn(addr, value, 4);
+}
+void patchneg32(i64 addr) {
+	// horrible hack to invert
+	// all of the bits...
+	int offset = addr - LOAD_ADDR;
+	for (int i = 0; i < 4; i++) {
+		i8 tmp = output->items[offset + i];
+		output->items[offset + i] = 255 - tmp;
+	}
+}
+void patch_rel32(i64 patch, i64 target) {
+	i64 offset = (target - patch) - 4;
+
+	// this is trick becuase, while
+	// we *can* encode signed offsets,
+	// we cannot extract their bits...
+
+	bool sign = offset < 0;
+	if (sign) offset = 0-(offset + 1);
+
+	patch32(patch, offset);
+
+	// compensate for signed arithmatic
+	if (sign) patchneg32(patch);
+}
 
 
 
@@ -364,6 +393,23 @@ void compile_int_op(int op_kind)
 		emit8(72); emit8(247); emit8(241);
 	}
 
+	else if (op_kind == OP_KIND_LT || op_kind == OP_KIND_GT) {
+		if (op_kind == OP_KIND_GT) {
+			// XCGH RAX, RCX
+			emit8(72); emit8(145);
+		}
+
+		// CMP RAX, RCX
+		// SETB CL
+		// MOVZX RCX, CL
+		emit8(72); emit8( 57); emit8(200);
+		emit8(15); emit8(146); emit8(193);
+		emit8(72); emit8( 15); emit8(182); emit8(193);
+	}
+	else {
+		printf("warning, unimplemented operation!\n");
+	}
+
 
 	// PUSH RAX
 	emit8(80);
@@ -446,6 +492,14 @@ void compile_decl(Stream* s) {
 }
 
 
+void compile_assign(Stream* s) {
+	VarEnt* dst = var_lookup(lex_pop(s));
+	lex_expect(s, "=");
+	vtype t = compile_expr(s);
+	compile_var_write(dst, t);
+}
+
+
 void compile_print(Stream* s) {
 	compile_expr(s);
 	emit8(88); // pop rax
@@ -463,22 +517,96 @@ void compile_call(Stream* s) {
 }
 
 
+// hissss *paws at forward decls*
+void compile_stmt(Stream* s) ;
+void compile_block(Stream* s) ;
+
+
+bool skip_eos = false;
+
+void compile_for(Stream* s) {
+	lex_expect(s, "for");
+	lex_expect(s, "(");
+
+	// --- initializer ---
+	compile_stmt(s);
+
+	// --- condition ---
+	// .cond:
+	// POP  RAX
+	// TEST RAX, RAX
+	// JZ   .done
+	// JMP  .loop
+	int cond_addr = emit_addr();
+	compile_expr(s);
+	lex_expect(s, ";");
+	emit8(88);
+	emit8(72); emit8(133); emit8(192);
+	emit8(15); emit8(132); 
+	int done_patch1 = emit_addr();
+	emit32(0); emit8(233); 
+	int loop_patch1 = emit_addr();
+	emit32(0);
+
+	// --- increment ---
+	// .inc:
+	// ...
+	// JMP .cond
+	int inc_addr = emit_addr();
+	skip_eos = true;
+	compile_stmt(s);
+	emit8(233); 
+	int cond_patch1 = emit_addr();
+	emit32(0);
+
+	
+
+	// --- loop body ---
+
+	int loop_addr = emit_addr();
+	lex_expect(s, ")");
+	compile_block(s);
+
+	// --- epilog ---
+	// JMP .inc
+	// .done:
+	emit8(233); 
+	int inc_patch1 = emit_addr();
+	emit32(0);
+	int done_addr = emit_addr();
+
+	// --- linkage ---
+	patch_rel32(done_patch1, done_addr);
+	patch_rel32(loop_patch1, loop_addr);
+	patch_rel32(cond_patch1, cond_addr);
+	patch_rel32( inc_patch1,  inc_addr);
+
+	skip_eos = true; // no eos after block
+}
+
+
 void compile_stmt(Stream* s) {
 	char* prefix = lex_peek(s);
+	char* next = lex_look(s);
+
 	/**/ if (strcmp(prefix, "i8"   ) == 0) compile_decl(s);
 	else if (strcmp(prefix, "i32"  ) == 0) compile_decl(s);
 	else if (strcmp(prefix, "i64"  ) == 0) compile_decl(s);
 	else if (strcmp(prefix, "float") == 0) compile_decl(s);
 
-	char* next = lex_look(s);
-	/**/ if (strcmp(next, "(") == 0) compile_call(s);
+	else if (strcmp(prefix, "for") == 0) compile_for(s);
 
-	lex_expect(s, ";");
+	else if (strcmp(next, "(") == 0) compile_call(s);
+	else if (strcmp(next, "=") == 0) compile_assign(s);
+
+	if (!skip_eos)
+		lex_expect(s, ";");
+	skip_eos = false;
 }
 
 void compile_block(Stream* s) {
 	lex_expect(s, "{");
-	while (strcmp(lex_peek(s), "}"))
+	while (lex_has(s) && strcmp(lex_peek(s), "}"))
 		compile_stmt(s);
 	lex_expect(s, "}");
 }
@@ -573,9 +701,9 @@ void write_binary(char* path) {
 	fclose(fd);
 }
 
-void main() {
+void main(int argc, char** argv) {
 	init();
-	Stream* s = lex_tokenize("test.ezl");
+	Stream* s = lex_tokenize(argv[1]);
 
 	elf_headers();
 	compile(s);

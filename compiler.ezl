@@ -101,13 +101,13 @@ Stream* lex_tokenize(char* string) {
 	void* fd = fopen(string, "r");
 
 	List* tokens = list_create();
-	int last = 0;
 	char* buffer = malloc(4096);
 	char* ptr = buffer;
 
 	bool state_comment = false;
 	bool state_string  = false;
 
+	int last = LEX_CK_NONE;
 	while (true) {
 		char c = fgetc(fd);
 		if (c < 0) break;
@@ -121,8 +121,8 @@ Stream* lex_tokenize(char* string) {
 		bool unlocked = !state_comment && !state_string;
 
 		if ((curr != last || last == LEX_CK_EMIT) && unlocked) {
-			if (last != LEX_CK_FMT)
-				printf("%s\n", buffer);
+			if (last != LEX_CK_FMT && last != LEX_CK_NONE)
+				list_push(tokens, strdup(buffer));
 			ptr = buffer;
 		}
 
@@ -133,7 +133,27 @@ Stream* lex_tokenize(char* string) {
 		last = curr;
 	}
 
-	return 0;
+	Stream* s = malloc(@sizeof(Stream));
+	s.tokens = tokens;
+	s.index  = 0;
+	return s;
+}
+bool lex_has(Stream* s) {
+	return s.index < s->tokens.count;
+}
+char* lex_pop(Stream* s) {
+	return s->tokens->items[s.index++];
+}
+char* lex_peek(Stream* s) {
+	return s->tokens->items[s.index];
+}
+extern void exit(int code);
+void lex_expect(Stream* s, char* ref) {
+	char* tok = lex_pop(s);
+	if (strcmp(tok, ref)) {
+		printf("error: expected `%s` but got `%s`\n", ref, tok);
+		exit(1);
+	}
 }
 
 
@@ -141,6 +161,11 @@ Stream* lex_tokenize(char* string) {
 
 void main() {
 	Stream* s = lex_tokenize("mandelbrot.ezl");
+
+	while (lex_has(s)) {
+		char* content = lex_pop(s);
+		printf("content: `%s`\n", content);
+	}
 }
 
 

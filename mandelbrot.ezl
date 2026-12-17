@@ -1,0 +1,36 @@
+// derived from Ken Perlin's obfuscated mandelbrot:
+// main(k){float i,j,r,x,y=-16;while(puts(""),y++<15)for(x
+// =0;x++<84;putchar(" .:-;!/>)|&IH%*#"[k&15]))for(i=k=r=0;
+// j=r*r-i*i-2+x/25,i=2*r*i+y/10,j*j+i*i<11&&k++<111;r=j);}
+
+extern void putchar(i8 c);
+
+i32 main() {
+	i8 *chars = " .:-;!/>)|&IH%*#";
+
+	for (i32 py = 0-15; py < 16; py++) {
+		for (i32 px = 1; px < 83; px++) {
+			float x = 0;
+			float y = 0;
+
+			float x2;
+			float y2;
+
+			i32 k = 0;
+			for (; k < 112; k++) {
+				y = x  * y  * 2 + (py/10.0);
+				x = x2 - y2 - 2 + (px/25.0);
+
+				x2 = x * x;
+				y2 = y * y;
+
+				if (x2 + y2 >= 11) break;
+			}
+
+			putchar(chars[k & 15]);
+		}
+		putchar(10);
+	}
+
+	return 0;
+}

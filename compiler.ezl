@@ -238,11 +238,12 @@ void patch_rel32(i64 patch, i64 target) {
 // yet have a proper hash table impl.
 List* vartab;
 
-int VAR_TYPE_VOID  = 0;
-int VAR_TYPE_INT   = 1; // generic int 64-bit
-int VAR_TYPE_FLOAT = 2;
-int VAR_TYPE_PTR   = 3; // assume byte pointer
-int VAR_TYPE_BOOL  = 4;
+int VAR_TYPE_INV   = 0;
+int VAR_TYPE_VOID  = 1;
+int VAR_TYPE_INT   = 2; // generic int 64-bit
+int VAR_TYPE_FLOAT = 3;
+int VAR_TYPE_PTR   = 4; // assume byte pointer
+int VAR_TYPE_BOOL  = 5;
 type int vtype;
 
 struct VarEnt {
@@ -564,17 +565,21 @@ vtype compile_expr(Stream* s) {
 }
 
 
+vtype get_type_from_iden(char* iden) {
+	/**/ if (strcmp(iden, "i8"   ) == 0) return VAR_TYPE_INT;
+	else if (strcmp(iden, "i16"  ) == 0) return VAR_TYPE_INT;
+	else if (strcmp(iden, "i32"  ) == 0) return VAR_TYPE_INT;
+	else if (strcmp(iden, "i64"  ) == 0) return VAR_TYPE_INT;
+	else if (strcmp(iden, "float") == 0) return VAR_TYPE_FLOAT;
+	else if (strcmp(iden, "void" ) == 0) return VAR_TYPE_VOID;
+	else if (strcmp(iden, "bool" ) == 0) return VAR_TYPE_BOOL;
+	return VAR_TYPE_INV;
+}
 
 
 void compile_decl(Stream* s) {
 	char* type_iden = lex_pop(s);
-
-	int type = VAR_TYPE_VOID;
-	/**/ if (strcmp(type_iden, "i8"   ) == 0) type = VAR_TYPE_INT;
-	else if (strcmp(type_iden, "i16"  ) == 0) type = VAR_TYPE_INT;
-	else if (strcmp(type_iden, "i32"  ) == 0) type = VAR_TYPE_INT;
-	else if (strcmp(type_iden, "i64"  ) == 0) type = VAR_TYPE_INT;
-	else if (strcmp(type_iden, "float") == 0) type = VAR_TYPE_FLOAT;
+	int type = get_type_from_iden(type_iden);
 
 	// is doesn't like `*lex_peek(s)` for some reason,
 	// prolly a parser bug ?...
@@ -723,10 +728,8 @@ void compile_stmt(Stream* s) {
 	char* prefix = lex_peek(s);
 	char* next = lex_look(s);
 
-	/**/ if (strcmp(prefix, "i8"   ) == 0) compile_decl(s);
-	else if (strcmp(prefix, "i32"  ) == 0) compile_decl(s);
-	else if (strcmp(prefix, "i64"  ) == 0) compile_decl(s);
-	else if (strcmp(prefix, "float") == 0) compile_decl(s);
+	vtype test = get_type_from_iden(prefix);
+	if (test != VAR_TYPE_INV) compile_decl(s);
 
 	else if (strcmp(prefix, "for"   ) == 0) compile_for   (s);
 	else if (strcmp(prefix, "return") == 0) compile_return(s);
@@ -735,7 +738,7 @@ void compile_stmt(Stream* s) {
 	else if (strcmp(next, "=") == 0) compile_assign(s);
 
 	// inline expression
-	else {
+	else if (*prefix != 59) {
 		compile_expr(s);
 		// ADD RSP, 8
 		emit8(72); emit8(131); emit8(196); emit8(8);

@@ -1,7 +1,10 @@
 
 
 fn main() {
-	float a = 12.34;
-	print(a);
+	i32 k = 0;
+	i32 x2 = 0;
+	i32 y2 = 0;
+	bool test = 1 < 2;//(k < 112) & (x2 + y2 < 11)
+	print(test);
 }
 

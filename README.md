@@ -10,10 +10,11 @@ To run the titular mandelbrot example, either use the provided makefile (provide
 ``` bash
 git clone https://git.sr.ht/~zevvi/cezl
 cd cezl/
+./configure
 make
-cp build/cezl ../
+cp build/cezl ../base
 cd ../
-./cezl compiler.ezl -o toy
+./base compiler.ezl -o toy
 ./toy prg/mandelbrot.ezl
 chmod +x a.out
 ./a.out

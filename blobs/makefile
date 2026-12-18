@@ -1,5 +1,5 @@
 
-all: print.ezl
+all: print.ezl putchar.ezl
 
 
 %.ezl: %.bin

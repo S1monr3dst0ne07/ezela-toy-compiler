@@ -9,6 +9,7 @@ use cstd.str;
 // could be refactored greately given
 // these following features:
 // - working character literals
+// - working 64-bit variables
 // - enums
 // - bitshifts
 // - bitwise xor
@@ -163,14 +164,14 @@ void lex_expect(Stream* s, char* ref) {
 }
 
 
-
-// global output byte buffer
+// shift right, horrible hack
 i64 shr(i64 x, int times)
 {
 	while (times--) x = x / 2;
 	return x;
 }
 
+// global output byte buffer
 List* output;
 
 // load executable at 4 megabytes
@@ -319,7 +320,8 @@ int get_prec(char* op)
 
 
 vtype compile_expr(Stream* s) ;
-vtype compile_leaf(Stream* s) {
+
+vtype compile_leaf_base(Stream* s) {
 	char* leaf = lex_pop(s);
 
 	// integer literal
@@ -335,11 +337,24 @@ vtype compile_leaf(Stream* s) {
 		char* content = leaf + 1;
 		content[strlen(content) - 1] = 0; // patch terminator
 
-		// TODO fix this!
-		i64 addr = emit_addr();
-		while (*content) emit8(*content++);
+		// JMP .skip
+		// .str:
+		// DB  "<string>"
+		// .skip:
+		// PUSH .str
+		emit8(233); 
+		int skip_patch = emit_addr();
+		emit32(0);
+		int str_addr = emit_addr();
+		while (*content) { emit8(*content); content++; }
+		emit8(0); // null terminator
+		int skip_addr = emit_addr();
 
-		return 0;
+		patch_rel32(skip_patch, skip_addr);
+
+		emit8(104); //0x68
+		emit32(str_addr);
+		return VAR_TYPE_PTR;
 	}
 	else if (*leaf == '(') {
 		vtype t = compile_expr(s);
@@ -355,7 +370,45 @@ vtype compile_leaf(Stream* s) {
 		printf("error: unknown leaf `%s`\n", leaf);
 		exit(1);
 	}
-	
+}
+
+vtype compile_leaf(Stream* s) {
+	vtype t = compile_leaf_base(s);
+
+	// array access
+	char* next = lex_peek(s);
+	if (*next == '[') {
+		if (t != VAR_TYPE_PTR) {
+			printf("error: array access into non-pointer type\n");
+			exit(1);
+		}
+
+		// in a proper recursive type system
+		// this would be the pointer were we
+		// look up the inner type of the pointer.
+		// but because this is a toy compiler,
+		// we'll just assume we can only have pointers
+		// to integers. that should be good enough
+		// to do some interesting stuff...
+		t = VAR_TYPE_INT;
+
+		lex_expect(s, "[");
+		compile_expr(s);
+		lex_expect(s, "]");
+
+		// POP RCX
+		// POP RAX
+		// MOV AL, [RAX+RCX]
+		// AND RAX, 0xff
+		// PUSH RAX
+		emit8(89);
+		emit8(88);
+		emit8(138); emit8( 4); emit8(8);
+		emit8( 72); emit8(37); emit8(255); emit8(0); emit8(0); emit8(0);
+		emit8(80);
+	}
+
+	return t;
 }
 
 
@@ -416,6 +469,14 @@ void compile_int_op(int op_kind)
 }
 
 
+vtype coerce_type(vtype mod, vtype ref) {
+	// ptr + 1 => ptr + (ptr)1
+	if (mod == VAR_TYPE_INT && ref == VAR_TYPE_PTR) return VAR_TYPE_PTR;
+
+	return mod;
+}
+
+
 vtype compile_outer(Stream* s, int prec_level) {
 	vtype left = compile_inner(s, prec_level+1);
 
@@ -426,6 +487,9 @@ vtype compile_outer(Stream* s, int prec_level) {
 
 	vtype right = compile_outer(s, prec_level);
 
+	left  = coerce_type(left , right);
+	right = coerce_type(right, left );
+
 	// type mismatch
 	if (left != right) {
 		printf("error: type mismatch on operator `%s`", op_token);
@@ -434,6 +498,7 @@ vtype compile_outer(Stream* s, int prec_level) {
 	vtype res = left;
 
 	if (res == VAR_TYPE_INT  ) compile_int_op(op_kind);
+	if (res == VAR_TYPE_PTR  ) compile_int_op(op_kind);
 	//if (res == VAR_TYPE_FLOAT) compile_flt_op(op_kind);
 
 	return res;
@@ -474,8 +539,8 @@ void compile_decl(Stream* s) {
 	// 		.RB 8
 	emit8(235); // 0xeb
 	emit8(8)  ;
-	emit64(0) ;
 	i64 addr = emit_addr();
+	emit64(0) ;
 
 	VarEnt* var_ent = malloc(@sizeof(VarEnt));
 	var_ent->name = var_iden;
@@ -506,13 +571,21 @@ void compile_print(Stream* s) {
 
 	// from blobs/print.ezl
 emit8(187); emit8(10); emit8(0); emit8(0); emit8(0); emit8(72); emit8(137); emit8(229); emit8(106); emit8(10); emit8(49); emit8(210); emit8(72); emit8(247); emit8(243); emit8(128); emit8(194); emit8(48); emit8(82); emit8(72); emit8(133); emit8(192); emit8(117); emit8(242); emit8(72); emit8(199); emit8(192); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(199); emit8(199); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(137); emit8(230); emit8(72); emit8(137); emit8(234); emit8(72); emit8(41); emit8(226); emit8(15); emit8(5); emit8(72); emit8(137); emit8(236); 
+}
 
+void compile_putchar(Stream* s) {
+	compile_expr(s);
+	emit8(88); // pop rax
+
+	// from blobs/putchar.ezl
+	emit8(80); emit8(72); emit8(199); emit8(192); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(199); emit8(199); emit8(1); emit8(0); emit8(0); emit8(0); emit8(72); emit8(137); emit8(230); emit8(72); emit8(199); emit8(194); emit8(1); emit8(0); emit8(0); emit8(0); emit8(15); emit8(5); emit8(72); emit8(131); emit8(196); emit8(8); 
 }
 
 void compile_call(Stream* s) {
 	char* func = lex_pop(s);
 	lex_expect(s, "(");
-	/**/ if (strcmp(func, "print") == 0) compile_print(s);
+	/**/ if (strcmp(func, "print"  ) == 0) compile_print  (s);
+	else if (strcmp(func, "putchar") == 0) compile_putchar(s);
 	lex_expect(s, ")");
 }
 
@@ -585,6 +658,12 @@ void compile_for(Stream* s) {
 }
 
 
+
+void compile_return(Stream* s) {
+	lex_expect(s, "return");
+	while (strcmp(lex_peek(s), ";")) lex_pop(s);
+}
+
 void compile_stmt(Stream* s) {
 	char* prefix = lex_peek(s);
 	char* next = lex_look(s);
@@ -594,7 +673,8 @@ void compile_stmt(Stream* s) {
 	else if (strcmp(prefix, "i64"  ) == 0) compile_decl(s);
 	else if (strcmp(prefix, "float") == 0) compile_decl(s);
 
-	else if (strcmp(prefix, "for") == 0) compile_for(s);
+	else if (strcmp(prefix, "for"   ) == 0) compile_for   (s);
+	else if (strcmp(prefix, "return") == 0) compile_return(s);
 
 	else if (strcmp(next, "(") == 0) compile_call(s);
 	else if (strcmp(next, "=") == 0) compile_assign(s);

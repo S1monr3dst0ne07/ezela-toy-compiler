@@ -29,9 +29,9 @@ The following features are implemented:
 - for loops, if statements and break
 - builtin functions, `print(int)` and `putchar(char)` (not part of baseline Ezela)
 - string literals and pointer types
-- array index read (lvalue are not present, so no array write)
+- array index read (lvalues are not present, so no array write)
 - post-increment
-- naive elf header generation (no sections; RWX identity-mapped load segment)
+- naive elf header generation (no sections; position-dependent RWX load segment)
 
 
 

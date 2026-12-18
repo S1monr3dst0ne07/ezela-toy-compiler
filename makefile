@@ -8,7 +8,7 @@ disasm: mesa-build
 	objdump -b binary -D -m i386:x86-64 a.bin
 
 mesa-build: meta-build
-	./toy prg/test.ezl
+	./toy prg/mandelbrot.ezl
 	
 meta-build: compiler.ezl
 	cezl compiler.ezl -o toy

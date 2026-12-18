@@ -464,7 +464,7 @@ vtype compile_inner(Stream* s, int prec_level) {
 	if (prec_level >= PREC_LIMIT)
 		return compile_leaf(s);
 	else
-		return compile_outer(s, prec_level);
+		return compile_outer(s, prec_level+1);
 }
 
 void compile_int_op(int op_kind)
@@ -577,43 +577,47 @@ vtype coerce_type(vtype mod, vtype ref) {
 
 
 vtype compile_outer(Stream* s, int prec_level) {
-	vtype left = compile_inner(s, prec_level+1);
+	vtype res_t = compile_inner(s, prec_level);
 
-	int level = get_prec(lex_peek(s));
-	if (level != prec_level) return left;
-	char* op_token = lex_pop(s);
-	int   op_kind  = get_op_kind(op_token);
+	while (true) {
+		int level = get_prec(lex_peek(s));
+		if (level != prec_level) break;
+		vtype left = res_t;
 
-	vtype right = compile_outer(s, prec_level);
+		char* op_token = lex_pop(s);
+		int   op_kind  = get_op_kind(op_token);
 
-	// operation prolog. load values into gprs.
-	// from there all other operations can be performed.
-	// POP RCX
-	// POP RAX
-	emit8(89);
-	emit8(88);
+		vtype right = compile_inner(s, prec_level);
 
-	left  = coerce_type(left , right);
-		// XCHG RAX, RCX
-		emit8(72); emit8(145);
-	right = coerce_type(right, left );
-		// XCHG RAX, RCX
-		emit8(72); emit8(145);
+		// operation prolog. load values into gprs.
+		// from there all other operations can be performed.
+		// POP RCX
+		// POP RAX
+		emit8(89);
+		emit8(88);
 
-	// type mismatch
-	if (left != right) {
-		printf("error: type mismatch on operator `%s`\n", op_token);
-		exit(1);
+		left  = coerce_type(left , right);
+			// XCHG RAX, RCX
+			emit8(72); emit8(145);
+		right = coerce_type(right, left );
+			// XCHG RAX, RCX
+			emit8(72); emit8(145);
+
+		// type mismatch
+		if (left != right) {
+			printf("error: type mismatch on operator `%s`\n", op_token);
+			exit(1);
+		}
+
+		res_t = VAR_TYPE_INT;
+		if (left == VAR_TYPE_INT  ) compile_int_op(op_kind);
+		if (left == VAR_TYPE_PTR  ) compile_int_op(op_kind);
+		if (left == VAR_TYPE_FLOAT) res_t = compile_flt_op(op_kind);
+
+		// operation epilog. save result to stack.
+		// PUSH RAX
+		emit8(80);
 	}
-
-	vtype res_t = VAR_TYPE_INT;
-	if (left == VAR_TYPE_INT  ) compile_int_op(op_kind);
-	if (left == VAR_TYPE_PTR  ) compile_int_op(op_kind);
-	if (left == VAR_TYPE_FLOAT) res_t = compile_flt_op(op_kind);
-
-	// operation epilog. save result to stack.
-	// PUSH RAX
-	emit8(80);
 
 	return res_t;
 }

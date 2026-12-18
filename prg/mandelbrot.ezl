@@ -9,8 +9,8 @@ i32 main() {
 			float x = 0.0;
 			float y = 0.0;
 
-			float x2;
-			float y2;
+			float x2 = 0.0;
+			float y2 = 0.0;
 
 			i32 k = 0;
 			for (; k < 112; k++) {

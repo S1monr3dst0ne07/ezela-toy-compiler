@@ -25,7 +25,7 @@ The following features are implemented:
 - full integer and floating-point arithmetic/relational expressions
 - integer and floating pointer literals
 - global named variables (global due to lack of scoping)
-- type checking and coercion
+- basic type checking and coercion
 - for loops, if statements and break
 - builtin functions, `print(int)` and `putchar(char)` (not part of baseline Ezela)
 - string literals and pointer types

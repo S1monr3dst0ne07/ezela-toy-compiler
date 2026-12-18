@@ -490,7 +490,7 @@ void compile_int_op(int op_kind)
 
 	else if (op_kind == OP_KIND_LT || op_kind == OP_KIND_GT) {
 		if (op_kind == OP_KIND_GT) {
-			// XCGH RAX, RCX
+			// XCHG RAX, RCX
 			emit8(72); emit8(145);
 		}
 
@@ -556,8 +556,21 @@ vtype compile_flt_op(int op) {
 
 
 vtype coerce_type(vtype mod, vtype ref) {
-	// ptr + 1 => ptr + (ptr)1
+	// int . ptr => (ptr)int . ptr
 	if (mod == VAR_TYPE_INT && ref == VAR_TYPE_PTR) return VAR_TYPE_PTR;
+
+	// int . float => (float)int . float
+	if (mod == VAR_TYPE_INT && ref == VAR_TYPE_FLOAT) {
+
+		// we assume the mod is in RAX
+		// then we just have to convert to float
+		// CVTSI2SS XMM0, RAX
+		// MOVQ RAX, XMM0
+		emit8(243); emit8(72); emit8(15); emit8( 42); emit8(192);
+		emit8(102); emit8(72); emit8(15); emit8(126); emit8(192);
+
+		return VAR_TYPE_FLOAT;
+	}
 
 	return mod;
 }
@@ -581,7 +594,11 @@ vtype compile_outer(Stream* s, int prec_level) {
 	emit8(88);
 
 	left  = coerce_type(left , right);
+		// XCHG RAX, RCX
+		emit8(72); emit8(145);
 	right = coerce_type(right, left );
+		// XCHG RAX, RCX
+		emit8(72); emit8(145);
 
 	// type mismatch
 	if (left != right) {

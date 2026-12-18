@@ -5,6 +5,8 @@ use cstd.alloc;
 use cstd.str;
 
 // !!! disclaimer !!!
+// everything written by paw. mrrrow~
+
 // much of content of this implemention
 // could be refactored greately given
 // these following features:

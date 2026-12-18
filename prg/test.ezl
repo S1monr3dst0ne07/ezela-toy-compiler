@@ -1,6 +1,7 @@
 
 
 fn main() {
-	print(3 & 5);
+	float a = 12.34;
+	print(a);
 }
 

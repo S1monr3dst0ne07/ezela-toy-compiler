@@ -242,6 +242,7 @@ int VAR_TYPE_VOID  = 0;
 int VAR_TYPE_INT   = 1; // generic int 64-bit
 int VAR_TYPE_FLOAT = 2;
 int VAR_TYPE_PTR   = 3; // assume byte pointer
+int VAR_TYPE_BOOL  = 4;
 type int vtype;
 
 struct VarEnt {
@@ -327,9 +328,36 @@ vtype compile_expr(Stream* s) ;
 
 vtype compile_leaf_base(Stream* s) {
 	char* leaf = lex_pop(s);
+	char* next = lex_peek(s);
 
+	// float literal
+	if ((isdigit(*leaf) != 0) & (*next == '.')) {
+		lex_expect(s, ".");
+		int real = atoi(leaf);
+		int frac = atoi(lex_pop(s));
+
+		float coef = 1.0;
+		int radix = strlen(leaf);
+		for (int i = 0; i < radix; i++) 
+			coef = coef * 10.0;
+
+		float freal = real;
+		float ffrac = frac;
+		float proj = freal + (ffrac / coef);
+
+		// something something, evil bit hack
+		float* s1 = &proj;
+		i32  * s2 =  s1;
+		i32   enc = *s2;
+
+		// PUSH imm32
+		emit8(104); //0x68
+		emit32(enc);
+
+		return VAR_TYPE_FLOAT;
+	}
 	// integer literal
-	if (isdigit(*leaf)) {
+	else if (isdigit(*leaf)) {
 		i64 value = atoi(leaf);
 		// PUSH imm32
 		emit8(104); //0x68
@@ -439,12 +467,16 @@ vtype compile_inner(Stream* s, int prec_level) {
 		return compile_outer(s, prec_level);
 }
 
-void compile_int_op(int op_kind)
+vtype compile_int_op(int op_kind)
 {
 	// POP RCX
 	// POP RAX
 	emit8(89);
 	emit8(88);
+
+	// usually INT, expect
+	// for relational operators
+	vtype t = VAR_TYPE_INT;
 
 	/**/ if (op_kind == OP_KIND_ADD) {
 		// ADD RAX, RCX
@@ -477,6 +509,8 @@ void compile_int_op(int op_kind)
 		emit8(72); emit8( 57); emit8(200);
 		emit8(15); emit8(146); emit8(193);
 		emit8(72); emit8( 15); emit8(182); emit8(193);
+
+		t = VAR_TYPE_BOOL;
 	}
 	else if (op_kind == OP_KIND_AND) {
 		// AND RAX, RCX
@@ -486,9 +520,10 @@ void compile_int_op(int op_kind)
 		printf("warning, unimplemented operation!\n");
 	}
 
-
 	// PUSH RAX
 	emit8(80);
+
+	return t;
 }
 
 
@@ -518,13 +553,10 @@ vtype compile_outer(Stream* s, int prec_level) {
 		printf("error: type mismatch on operator `%s`", op_token);
 		exit(1);
 	}
-	vtype res = left;
 
-	if (res == VAR_TYPE_INT  ) compile_int_op(op_kind);
-	if (res == VAR_TYPE_PTR  ) compile_int_op(op_kind);
+	if (left == VAR_TYPE_INT  ) return compile_int_op(op_kind);
+	if (left == VAR_TYPE_PTR  ) return compile_int_op(op_kind);
 	//if (res == VAR_TYPE_FLOAT) compile_flt_op(op_kind);
-
-	return res;
 }
 
 vtype compile_expr(Stream* s) {

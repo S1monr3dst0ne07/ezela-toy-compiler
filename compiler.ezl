@@ -712,6 +712,29 @@ void compile_for(Stream* s) {
 	skip_eos = true; // no eos after block
 }
 
+void compile_if(Stream* s) {
+	lex_expect(s, "if");
+
+	lex_expect(s, "(");
+	compile_expr(s);
+	lex_expect(s, ")");
+
+	// POP  RAX
+	// TEST RAX, RAX
+	// JZ   .skip
+	emit8(88);
+	emit8(72); emit8(133); emit8(192);
+	emit8(15); emit8(132);
+	int skip_patch = emit_addr();
+	emit32(0);
+
+	compile_block(s);
+
+	int skip_addr = emit_addr();
+	patch_rel32(skip_patch, skip_addr);
+
+	skip_eos = true; //
+}
 
 
 void compile_return(Stream* s) {
@@ -727,6 +750,7 @@ void compile_stmt(Stream* s) {
 	if (test != VAR_TYPE_INV) compile_decl(s);
 
 	else if (strcmp(prefix, "for"   ) == 0) compile_for   (s);
+	else if (strcmp(prefix, "if"    ) == 0) compile_if    (s);
 	else if (strcmp(prefix, "return") == 0) compile_return(s);
 
 	else if (strcmp(next, "(") == 0) compile_call(s);

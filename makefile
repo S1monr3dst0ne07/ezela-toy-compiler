@@ -9,6 +9,7 @@ disasm: mesa-build
 
 mesa-build: meta-build
 	./toy prg/mandelbrot.ezl
+	chmod +x a.out
 	
 meta-build: compiler.ezl
 	cezl compiler.ezl -o toy

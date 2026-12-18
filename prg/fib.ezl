@@ -13,7 +13,7 @@ i32 main() {
 		a = b;
 		b = c;
 
-		if (i > 20) { running = 0; }
+		if (i > 20) running = 0;
 	}
 
 

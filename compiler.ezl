@@ -733,7 +733,7 @@ void compile_if(Stream* s) {
 	int skip_addr = emit_addr();
 	patch_rel32(skip_patch, skip_addr);
 
-	skip_eos = true; //
+	skip_eos = true;
 }
 
 
@@ -769,10 +769,15 @@ void compile_stmt(Stream* s) {
 }
 
 void compile_block(Stream* s) {
-	lex_expect(s, "{");
-	while (lex_has(s) && strcmp(lex_peek(s), "}"))
+	char* next = lex_peek(s);
+	if (*next != '{')
 		compile_stmt(s);
-	lex_expect(s, "}");
+	else {
+		lex_expect(s, "{");
+		while (lex_has(s) && strcmp(lex_peek(s), "}"))
+			compile_stmt(s);
+		lex_expect(s, "}");
+	}
 }
 
 

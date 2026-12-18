@@ -671,10 +671,17 @@ void compile_decl(Stream* s) {
 
 	list_push(vartab, var_ent);
 
-	// optional initializer
-	if (strcmp(lex_peek(s), "=")) return;
-	lex_pop(s);
-	vtype init_type = compile_expr(s);
+	vtype init_type;
+	if (strcmp(lex_peek(s), "=") == 0) {
+		lex_pop(s);
+		init_type = compile_expr(s);
+	} else {
+		// zero initalize by default
+		// PUSH 0
+		emit8(106); emit8(0);
+		init_type = type;
+	}
+
 	compile_var_write(var_ent, init_type);
 }
 

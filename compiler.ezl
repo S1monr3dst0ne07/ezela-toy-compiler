@@ -243,7 +243,6 @@ int VAR_TYPE_VOID  = 1;
 int VAR_TYPE_INT   = 2; // generic int 64-bit
 int VAR_TYPE_FLOAT = 3;
 int VAR_TYPE_PTR   = 4; // assume byte pointer
-int VAR_TYPE_BOOL  = 5;
 type int vtype;
 
 struct VarEnt {
@@ -468,7 +467,7 @@ vtype compile_inner(Stream* s, int prec_level) {
 		return compile_outer(s, prec_level);
 }
 
-vtype compile_int_op(int op_kind)
+void compile_int_op(int op_kind)
 {
 	// POP RCX
 	// POP RAX
@@ -510,8 +509,6 @@ vtype compile_int_op(int op_kind)
 		emit8(72); emit8( 57); emit8(200);
 		emit8(15); emit8(146); emit8(193);
 		emit8(72); emit8( 15); emit8(182); emit8(193);
-
-		t = VAR_TYPE_BOOL;
 	}
 	else if (op_kind == OP_KIND_AND) {
 		// AND RAX, RCX
@@ -523,8 +520,6 @@ vtype compile_int_op(int op_kind)
 
 	// PUSH RAX
 	emit8(80);
-
-	return t;
 }
 
 
@@ -551,12 +546,12 @@ vtype compile_outer(Stream* s, int prec_level) {
 
 	// type mismatch
 	if (left != right) {
-		printf("error: type mismatch on operator `%s`", op_token);
+		printf("error: type mismatch on operator `%s`\n", op_token);
 		exit(1);
 	}
 
-	if (left == VAR_TYPE_INT  ) return compile_int_op(op_kind);
-	if (left == VAR_TYPE_PTR  ) return compile_int_op(op_kind);
+	if (left == VAR_TYPE_INT  ) { compile_int_op(op_kind); return VAR_TYPE_INT; }
+	if (left == VAR_TYPE_PTR  ) { compile_int_op(op_kind); return VAR_TYPE_PTR; }
 	//if (res == VAR_TYPE_FLOAT) compile_flt_op(op_kind);
 }
 
@@ -572,7 +567,7 @@ vtype get_type_from_iden(char* iden) {
 	else if (strcmp(iden, "i64"  ) == 0) return VAR_TYPE_INT;
 	else if (strcmp(iden, "float") == 0) return VAR_TYPE_FLOAT;
 	else if (strcmp(iden, "void" ) == 0) return VAR_TYPE_VOID;
-	else if (strcmp(iden, "bool" ) == 0) return VAR_TYPE_BOOL;
+	else if (strcmp(iden, "bool" ) == 0) return VAR_TYPE_INT;
 	return VAR_TYPE_INV;
 }
 

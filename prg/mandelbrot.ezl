@@ -13,12 +13,15 @@ i32 main() {
 			float y2;
 
 			i32 k = 0;
-			for (; k < 112 & x2 + y2 < 11; k++) {
-				y = x  * y  * 2.0 + (py/10.0);
-				x = x2 - y2 - 2.0 + (px/25.0);
+			for (; k < 112; k++) {
+				float a = 0.0;
+				y = x  * y  * 2.0 + (a/10.0);
+//				x = x2 - y2 - 2.0 + (px/25.0);
+//
+//				x2 = x * x;
+//				y2 = y * y;
 
-				x2 = x * x;
-				y2 = y * y;
+//				if (x2 + y2 >= 11) break;
 			}
 
 			putchar(chars[k & 15]);

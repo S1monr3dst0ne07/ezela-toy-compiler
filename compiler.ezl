@@ -469,15 +469,6 @@ vtype compile_inner(Stream* s, int prec_level) {
 
 void compile_int_op(int op_kind)
 {
-	// POP RCX
-	// POP RAX
-	emit8(89);
-	emit8(88);
-
-	// usually INT, expect
-	// for relational operators
-	vtype t = VAR_TYPE_INT;
-
 	/**/ if (op_kind == OP_KIND_ADD) {
 		// ADD RAX, RCX
 		emit8(72); emit8(3); emit8(193);
@@ -518,8 +509,36 @@ void compile_int_op(int op_kind)
 		printf("warning, unimplemented operation!\n");
 	}
 
-	// PUSH RAX
-	emit8(80);
+}
+
+vtype compile_flt_op(int op) {
+	// warning sse2 vector operations ahead!
+	// MOVQ XMM0, RAX
+	// MOVQ XMM1, RCX
+	emit8(102); emit8(72); emit8(15); emit8(110); emit8(192);
+	emit8(102); emit8(72); emit8(15); emit8(110); emit8(201);
+
+	/**/ if (op == OP_KIND_ADD) {
+		// ADDSS XMM0, XMM1
+		emit8(243); emit8(15); emit8(88); emit8(193);
+	}
+	else if (op == OP_KIND_SUB) {
+		// SUBSS XMM0, XMM1
+		emit8(243); emit8(15); emit8(92); emit8(193);
+	}
+	else if (op == OP_KIND_MUL) {
+		// MULSS XMM0, XMM1
+		emit8(243); emit8(15); emit8(89); emit8(193);
+	}
+	else if (op == OP_KIND_DIV) {
+		// DIVSS XMM0, XMM1
+		emit8(243); emit8(15); emit8(94); emit8(193);
+	}
+
+	// MOVQ RAX, XMM0
+	emit8(102); emit8(72); emit8(15); emit8(126); emit8(192);
+
+	return VAR_TYPE_FLOAT;
 }
 
 
@@ -541,6 +560,13 @@ vtype compile_outer(Stream* s, int prec_level) {
 
 	vtype right = compile_outer(s, prec_level);
 
+	// operation prolog. load values into gprs.
+	// from there all other operations can be performed.
+	// POP RCX
+	// POP RAX
+	emit8(89);
+	emit8(88);
+
 	left  = coerce_type(left , right);
 	right = coerce_type(right, left );
 
@@ -550,9 +576,16 @@ vtype compile_outer(Stream* s, int prec_level) {
 		exit(1);
 	}
 
-	if (left == VAR_TYPE_INT  ) { compile_int_op(op_kind); return VAR_TYPE_INT; }
-	if (left == VAR_TYPE_PTR  ) { compile_int_op(op_kind); return VAR_TYPE_PTR; }
-	//if (res == VAR_TYPE_FLOAT) compile_flt_op(op_kind);
+	vtype res_t = VAR_TYPE_INT;
+	if (left == VAR_TYPE_INT  ) compile_int_op(op_kind);
+	if (left == VAR_TYPE_PTR  ) compile_int_op(op_kind);
+	if (left == VAR_TYPE_FLOAT) res_t = compile_flt_op(op_kind);
+
+	// operation epilog. save result to stack.
+	// PUSH RAX
+	emit8(80);
+
+	return res_t;
 }
 
 vtype compile_expr(Stream* s) {

@@ -535,11 +535,11 @@ vtype compile_flt_op(int op) {
 		emit8(243); emit8(15); emit8(94); emit8(193);
 	}
 
-	else if (op == OP_KIND_LT) {
+	else if (op == OP_KIND_LT || op == OP_KIND_LE) {
 		// CMPLTSS XMM0, XMM1
 		emit8(243); emit8(15); emit8(194); emit8(193); emit8(1);
 	}
-	else if (op == OP_KIND_GT) {
+	else if (op == OP_KIND_GT || op == OP_KIND_GE) {
 		// i know i know, "not less than" is not
 		// the same thing as "greater than" but I DONT CARE!
 		// these are floating pointer numbers, i choose

@@ -652,6 +652,8 @@ void compile_block(Stream* s) ;
 
 bool skip_eos = false;
 
+int break_addr; // for break statements to hook
+
 void compile_for(Stream* s) {
 	lex_expect(s, "for");
 	lex_expect(s, "(");
@@ -676,6 +678,13 @@ void compile_for(Stream* s) {
 	int loop_patch1 = emit_addr();
 	emit32(0);
 
+	// --- break trampoline ---
+	// JMP .done
+	int inner_break_addr = emit_addr();
+	emit8(233);
+	int done_patch2 = emit_addr();
+	emit32(0);
+
 	// --- increment ---
 	// .inc:
 	// ...
@@ -691,9 +700,16 @@ void compile_for(Stream* s) {
 
 	// --- loop body ---
 
+	// swap in break address
+	int outer_break_addr = break_addr;
+	break_addr = inner_break_addr;
+
 	int loop_addr = emit_addr();
 	lex_expect(s, ")");
 	compile_block(s);
+
+	// restore break address
+	break_addr = outer_break_addr;
 
 	// --- epilog ---
 	// JMP .inc
@@ -705,6 +721,7 @@ void compile_for(Stream* s) {
 
 	// --- linkage ---
 	patch_rel32(done_patch1, done_addr);
+	patch_rel32(done_patch2, done_addr);
 	patch_rel32(loop_patch1, loop_addr);
 	patch_rel32(cond_patch1, cond_addr);
 	patch_rel32( inc_patch1,  inc_addr);
@@ -736,6 +753,15 @@ void compile_if(Stream* s) {
 	skip_eos = true;
 }
 
+void compile_break(Stream* s) {
+	lex_expect(s, "break");
+	// JMP .done
+	emit8(233);
+	int patch = emit_addr();
+	emit32(0);
+	patch_rel32(patch, break_addr);
+}
+
 
 void compile_return(Stream* s) {
 	lex_expect(s, "return");
@@ -752,6 +778,7 @@ void compile_stmt(Stream* s) {
 	else if (strcmp(prefix, "for"   ) == 0) compile_for   (s);
 	else if (strcmp(prefix, "if"    ) == 0) compile_if    (s);
 	else if (strcmp(prefix, "return") == 0) compile_return(s);
+	else if (strcmp(prefix, "break" ) == 0) compile_break (s);
 
 	else if (strcmp(next, "(") == 0) compile_call(s);
 	else if (strcmp(next, "=") == 0) compile_assign(s);

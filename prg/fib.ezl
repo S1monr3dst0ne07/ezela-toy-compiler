@@ -5,15 +5,14 @@ i32 main() {
 	i32 b = 1;
 	i32 c;
 
-	bool running = 1;
-	for (i32 i = 0; running; i = i + 1) {
+	for (i32 i = 0; 1; i = i + 1) {
 		print(a);
 
 		c = a + b;
 		a = b;
 		b = c;
 
-		if (i > 20) running = 0;
+		if (i > 20) break;
 	}
 
 

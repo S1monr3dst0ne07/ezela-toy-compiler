@@ -9,6 +9,7 @@ use cstd.str;
 // could be refactored greately given
 // these following features:
 // - working character literals
+// - hexadecimal / binary literals
 // - working 64-bit variables
 // - enums
 // - bitshifts
@@ -373,10 +374,12 @@ vtype compile_leaf_base(Stream* s) {
 }
 
 vtype compile_leaf(Stream* s) {
+	char* leaf = lex_peek(s); // i spy with my little eye
 	vtype t = compile_leaf_base(s);
 
-	// array access
 	char* next = lex_peek(s);
+
+	// array access
 	if (*next == '[') {
 		if (t != VAR_TYPE_PTR) {
 			printf("error: array access into non-pointer type\n");
@@ -406,6 +409,19 @@ vtype compile_leaf(Stream* s) {
 		emit8(138); emit8( 4); emit8(8);
 		emit8( 72); emit8(37); emit8(255); emit8(0); emit8(0); emit8(0);
 		emit8(80);
+	}
+
+	// post increment
+	else if (strcmp(next, "++") == 0) {
+		lex_expect(s, "++");
+
+		// PUSH QWORD [RSP] ; duplicate top of stack
+		// INC  QWORD [RSP] ; increment top of stack
+		emit8(255); emit8( 52); emit8(36);
+		emit8( 72); emit8(255); emit8( 4); emit8(36);
+
+		VarEnt* dst = var_lookup(leaf);
+		compile_var_write(dst, dst->type);
 	}
 
 	return t;
@@ -678,6 +694,13 @@ void compile_stmt(Stream* s) {
 
 	else if (strcmp(next, "(") == 0) compile_call(s);
 	else if (strcmp(next, "=") == 0) compile_assign(s);
+
+	// inline expression
+	else {
+		compile_expr(s);
+		// ADD RSP, 8
+		emit8(72); emit8(131); emit8(196); emit8(8);
+	}
 
 	if (!skip_eos)
 		lex_expect(s, ";");

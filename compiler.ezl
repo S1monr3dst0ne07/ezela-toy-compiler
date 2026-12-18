@@ -290,6 +290,7 @@ int OP_KIND_LT  = 5;
 int OP_KIND_GT  = 6;
 int OP_KIND_LE  = 7;
 int OP_KIND_GE  = 8;
+int OP_KIND_AND = 9;
 
 int get_op_kind(char* op)
 {
@@ -301,21 +302,23 @@ int get_op_kind(char* op)
 	else if (0 == strcmp(op, ">" )) return OP_KIND_GT ;
 	else if (0 == strcmp(op, "<=")) return OP_KIND_LE ;
 	else if (0 == strcmp(op, ">=")) return OP_KIND_GE ;
+	else if (0 == strcmp(op, "&" )) return OP_KIND_AND;
 	else                            return OP_KIND_INV;
 }
 
-int PREC_LIMIT = 4;
+int PREC_LIMIT = 5;
 int get_prec(char* op)
 {
 	int op_kind = get_op_kind(op);
-	/**/ if (op_kind == OP_KIND_MUL) return 3;
-	else if (op_kind == OP_KIND_DIV) return 3;
-	else if (op_kind == OP_KIND_ADD) return 2;
-	else if (op_kind == OP_KIND_SUB) return 2;
-	else if (op_kind == OP_KIND_LT ) return 1;
-	else if (op_kind == OP_KIND_GT ) return 1;
-	else if (op_kind == OP_KIND_LE ) return 1;
-	else if (op_kind == OP_KIND_GE ) return 1;
+	/**/ if (op_kind == OP_KIND_MUL) return 4;
+	else if (op_kind == OP_KIND_DIV) return 4;
+	else if (op_kind == OP_KIND_ADD) return 3;
+	else if (op_kind == OP_KIND_SUB) return 3;
+	else if (op_kind == OP_KIND_LT ) return 2;
+	else if (op_kind == OP_KIND_GT ) return 2;
+	else if (op_kind == OP_KIND_LE ) return 2;
+	else if (op_kind == OP_KIND_GE ) return 2;
+	else if (op_kind == OP_KIND_AND) return 1;
 	else                             return 0;
 }
 
@@ -474,6 +477,10 @@ void compile_int_op(int op_kind)
 		emit8(72); emit8( 57); emit8(200);
 		emit8(15); emit8(146); emit8(193);
 		emit8(72); emit8( 15); emit8(182); emit8(193);
+	}
+	else if (op_kind == OP_KIND_AND) {
+		// AND RAX, RCX
+		emit8(72); emit8(33); emit8(200);
 	}
 	else {
 		printf("warning, unimplemented operation!\n");

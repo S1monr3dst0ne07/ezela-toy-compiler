@@ -495,10 +495,10 @@ void compile_int_op(int op_kind)
 		}
 
 		// CMP RAX, RCX
-		// SETB CL
+		// SETL CL
 		// MOVZX RCX, CL
 		emit8(72); emit8( 57); emit8(200);
-		emit8(15); emit8(146); emit8(193);
+		emit8(15); emit8(156); emit8(193);
 		emit8(72); emit8( 15); emit8(182); emit8(193);
 	}
 	else if (op_kind == OP_KIND_AND) {
